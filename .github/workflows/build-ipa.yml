@@ -1,0 +1,42 @@
+name: Build Reloc IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate
+      - name: Archive for iOS
+        run: |
+          xcodebuild archive -project Reloc.xcodeproj -scheme Reloc \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Reloc.xcarchive" CODE_SIGNING_ALLOWED=NO
+      - name: Package and verify unsigned IPA
+        run: |
+          app="$RUNNER_TEMP/Reloc.xcarchive/Products/Applications/Reloc.app"
+          test -x "$app/Reloc"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = dev.reloc.ios
+          mkdir -p build/Payload
+          ditto "$app" build/Payload/Reloc.app
+          cd build
+          zip -qr Reloc.ipa Payload
+          unzip -tq Reloc.ipa
+          shasum -a 256 Reloc.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Reloc-unsigned-ipa
+          path: build/Reloc.ipa
+          if-no-files-found: error
