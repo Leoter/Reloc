@@ -303,6 +303,11 @@ public final class RelocViewModel: ObservableObject {
     private var geocodeGeneration: Int = 0
     private var elevationTask: Task<Void, Never>?
     private var elevationGeneration: Int = 0
+    private static let maxLookupCacheEntries = 24
+    private var elevationCache: [String: Double] = [:]
+    private var elevationCacheOrder: [String] = []
+    private var geocodeCache: [String: (title: String, address: String)] = [:]
+    private var geocodeCacheOrder: [String] = []
 
     public var isAlwaysLocationAuthorized: Bool {
         locationAuthorizationStatus == .authorizedAlways
@@ -1587,12 +1592,40 @@ public final class RelocViewModel: ObservableObject {
         isResolvingAltitude = false
     }
 
+    private func cacheElevation(_ value: Double, forKey key: String) {
+        if elevationCache[key] == nil {
+            elevationCacheOrder.append(key)
+            if elevationCacheOrder.count > Self.maxLookupCacheEntries {
+                let oldest = elevationCacheOrder.removeFirst()
+                elevationCache.removeValue(forKey: oldest)
+            }
+        }
+        elevationCache[key] = value
+    }
+
+    private func cacheGeocode(_ value: (title: String, address: String), forKey key: String) {
+        if geocodeCache[key] == nil {
+            geocodeCacheOrder.append(key)
+            if geocodeCacheOrder.count > Self.maxLookupCacheEntries {
+                let oldest = geocodeCacheOrder.removeFirst()
+                geocodeCache.removeValue(forKey: oldest)
+            }
+        }
+        geocodeCache[key] = value
+    }
+
     private func resolveElevation(for wgsLocation: TargetLocation) {
         elevationTask?.cancel()
         elevationGeneration += 1
         let gen = elevationGeneration
         let lat = wgsLocation.latitude
         let lon = wgsLocation.longitude
+        let cacheKey = String(format: "%.3f,%.3f", lat, lon)
+        if let cached = elevationCache[cacheKey] {
+            isResolvingAltitude = false
+            applyResolvedAltitude(cached, forLatitude: lat, longitude: lon)
+            return
+        }
         isResolvingAltitude = true
 
         elevationTask = Task { @MainActor [weak self] in
@@ -1609,6 +1642,7 @@ public final class RelocViewModel: ObservableObject {
             }
             guard !Task.isCancelled, self.elevationGeneration == gen, let altitude = resolved else { return }
             let rounded = (min(50_000.0, max(-500.0, altitude)) * 10.0).rounded() / 10.0
+            self.cacheElevation(rounded, forKey: cacheKey)
             self.applyResolvedAltitude(rounded, forLatitude: lat, longitude: lon)
         }
     }
@@ -1642,7 +1676,7 @@ public final class RelocViewModel: ObservableObject {
             return nil
         }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 3.0
+        req.timeoutInterval = 2.0
         req.setValue("Reloc/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
 
         do {
@@ -1667,7 +1701,7 @@ public final class RelocViewModel: ObservableObject {
             return nil
         }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 3.0
+        req.timeoutInterval = 2.0
         req.setValue("Reloc/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
 
         do {
@@ -1692,6 +1726,12 @@ public final class RelocViewModel: ObservableObject {
         geocodeGeneration += 1
         let gen = geocodeGeneration
         let coordText = String(format: "%.5f, %.5f", wgsLocation.latitude, wgsLocation.longitude)
+        let cacheKey = String(format: "%.4f,%.4f|%@", wgsLocation.latitude, wgsLocation.longitude, L10n.nominatimAcceptLanguage)
+        if let cached = geocodeCache[cacheKey] {
+            selectedPlaceName = cached.title
+            selectedPlaceAddress = cached.address
+            return
+        }
 
         geocodeTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -1699,6 +1739,7 @@ public final class RelocViewModel: ObservableObject {
             // 1. Try system CLGeocoder first (strict 2.0s non-blocking timeout so China GeoServices never hangs on overseas coords).
             if let resolved = await self.reverseGeocodeWithCLGeocoder(wgsLocation: wgsLocation, timeoutSeconds: 2.0, generation: gen) {
                 guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
+                self.cacheGeocode(resolved, forKey: cacheKey)
                 self.selectedPlaceName = resolved.title
                 self.selectedPlaceAddress = resolved.address
                 return
@@ -1708,6 +1749,7 @@ public final class RelocViewModel: ObservableObject {
             // 2. Fallback to free keyless OpenStreetMap Nominatim (pure WGS-84, street-level detail).
             if let resolved = await self.reverseGeocodeWithNominatim(wgsLocation: wgsLocation) {
                 guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
+                self.cacheGeocode(resolved, forKey: cacheKey)
                 self.selectedPlaceName = resolved.title
                 self.selectedPlaceAddress = resolved.address
                 return
@@ -1717,6 +1759,7 @@ public final class RelocViewModel: ObservableObject {
             // 3. Fallback to free keyless BigDataCloud reverse geocoder (CDN-backed, works reliably in China & globally).
             if let resolved = await self.reverseGeocodeWithBigDataCloud(wgsLocation: wgsLocation) {
                 guard !Task.isCancelled, self.geocodeGeneration == gen else { return }
+                self.cacheGeocode(resolved, forKey: cacheKey)
                 self.selectedPlaceName = resolved.title
                 self.selectedPlaceAddress = resolved.address
                 return
@@ -1802,7 +1845,7 @@ public final class RelocViewModel: ObservableObject {
             return nil
         }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 3.0
+        req.timeoutInterval = 2.0
         req.setValue("Reloc/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
 
         do {
@@ -1858,7 +1901,7 @@ public final class RelocViewModel: ObservableObject {
             return nil
         }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 3.0
+        req.timeoutInterval = 2.0
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)

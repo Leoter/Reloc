@@ -821,7 +821,7 @@ public enum RoadRoutePlanner {
         }
 
         var req = URLRequest(url: url)
-        req.timeoutInterval = 3.0
+        req.timeoutInterval = 2.0
         req.setValue("Reloc/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
 
         do {
@@ -1693,7 +1693,8 @@ public final class TrajectoryDriver: @unchecked Sendable {
         // Compute realistic instantaneous target speed (pace wave + turn deceleration + endpoint braking).
         let targetSpeed = computeDesiredSpeedLocked(dt: dt)
         if dt > 0 {
-            let maxDelta = preset.maxAccelerationMps2 * dt
+            let rampFactor = elapsedMovingTime < 3.0 ? 0.7 : 1.0
+            let maxDelta = preset.maxAccelerationMps2 * dt * rampFactor
             if targetSpeed > currentSpeedMps {
                 currentSpeedMps = min(targetSpeed, currentSpeedMps + maxDelta)
             } else {
@@ -1703,7 +1704,8 @@ public final class TrajectoryDriver: @unchecked Sendable {
             currentSpeedMps = max(min(baseSpeedMps, 0.35), currentSpeedMps)
             elapsedMovingTime += dt
         } else if currentSpeedMps <= 0 {
-            currentSpeedMps = realisticMotionEnabled ? min(baseSpeedMps, max(0.4, baseSpeedMps * 0.35)) : baseSpeedMps
+            // Always start from a gentle initial speed to avoid 0 -> high-speed jump triggering locationd screening.
+            currentSpeedMps = min(baseSpeedMps, max(0.35, baseSpeedMps * 0.25))
         }
 
         var stepMeters = currentSpeedMps * dt
