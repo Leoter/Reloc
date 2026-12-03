@@ -1206,14 +1206,6 @@ struct MapPickerView: View {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                         viewModel.toggleFuzzyMode()
                     }
-                    if viewModel.isFuzzyModeEnabled, let anchor = viewModel.fuzzyAnchorMapCoordinate {
-                        let currentSpanLat = visibleMapRegion?.span.latitudeDelta ?? 0.003
-                        let effectiveSpanLat = max(0.0012, min(currentSpanLat, 0.015))
-                        cameraTarget = CLLocationCoordinate2D(
-                            latitude: anchor.latitude - effectiveSpanLat * 0.22,
-                            longitude: anchor.longitude
-                        )
-                    }
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: viewModel.isFuzzyModeEnabled ? "scope" : "circle.dashed")
@@ -3623,12 +3615,17 @@ private struct InteractiveMKMapView: UIViewRepresentable {
 
         func syncFuzzyCircle(on mapView: MKMapView, center: CLLocationCoordinate2D?, radiusMeters: Double) {
             let sig: String
+            let centerSig: String
             if let center, radiusMeters > 0 {
-                sig = String(format: "%.6f,%.6f,%.1f", center.latitude, center.longitude, radiusMeters)
+                centerSig = String(format: "%.6f,%.6f", center.latitude, center.longitude)
+                sig = String(format: "%@,%.1f", centerSig, radiusMeters)
             } else {
+                centerSig = ""
                 sig = ""
             }
             guard sig != lastFuzzyCircleSignature else { return }
+            let previousCenterSig = lastFuzzyCircleSignature.split(separator: ",").prefix(2).joined(separator: ",")
+            let shouldFocusCamera = !centerSig.isEmpty && centerSig != previousCenterSig
             lastFuzzyCircleSignature = sig
             if let existing = fuzzyCircleOverlay {
                 mapView.removeOverlay(existing)
@@ -3638,6 +3635,20 @@ private struct InteractiveMKMapView: UIViewRepresentable {
                 let circle = MKCircle(center: center, radius: radiusMeters)
                 mapView.addOverlay(circle)
                 fuzzyCircleOverlay = circle
+                if shouldFocusCamera {
+                    let viewMeters = max(180.0, radiusMeters * 5.5)
+                    let latDelta = viewMeters / 111_320.0
+                    let shiftedCenter = CLLocationCoordinate2D(
+                        latitude: center.latitude - latDelta * 0.24,
+                        longitude: center.longitude
+                    )
+                    let region = MKCoordinateRegion(
+                        center: shiftedCenter,
+                        latitudinalMeters: viewMeters,
+                        longitudinalMeters: viewMeters
+                    )
+                    mapView.setRegion(region, animated: true)
+                }
             }
         }
 
