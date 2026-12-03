@@ -1206,6 +1206,14 @@ struct MapPickerView: View {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                         viewModel.toggleFuzzyMode()
                     }
+                    if viewModel.isFuzzyModeEnabled, let anchor = viewModel.fuzzyAnchorMapCoordinate {
+                        let currentSpanLat = visibleMapRegion?.span.latitudeDelta ?? 0.003
+                        let effectiveSpanLat = max(0.0012, min(currentSpanLat, 0.015))
+                        cameraTarget = CLLocationCoordinate2D(
+                            latitude: anchor.latitude - effectiveSpanLat * 0.22,
+                            longitude: anchor.longitude
+                        )
+                    }
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: viewModel.isFuzzyModeEnabled ? "scope" : "circle.dashed")
