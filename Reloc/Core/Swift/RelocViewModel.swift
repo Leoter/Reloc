@@ -299,6 +299,12 @@ public final class RelocViewModel: ObservableObject {
     private var restoreNoticeTask: Task<Void, Never>?
     private var isRestoreRefreshGuideActive = false
     private var lastRestoreAuthStatus: CLAuthorizationStatus = .notDetermined
+    @Published public var isFuzzyModeEnabled: Bool = false
+    @Published public var fuzzyRadiusMeters: Double = 25.0
+    @Published public private(set) var fuzzyAnchorLocation: TargetLocation?
+    @Published public private(set) var fuzzyCandidateLocation: TargetLocation?
+    @Published public private(set) var fuzzyOffsetMeters: Double = 0.0
+
     private var geocodeTask: Task<Void, Never>?
     private var geocodeGeneration: Int = 0
     private var elevationTask: Task<Void, Never>?
@@ -1502,8 +1508,71 @@ public final class RelocViewModel: ObservableObject {
     }
 
     public var pendingMapCoordinate: CLLocationCoordinate2D? {
+        if isFuzzyModeEnabled, let candidate = fuzzyCandidateLocation {
+            return toMapCoordinate(CLLocationCoordinate2D(latitude: candidate.latitude, longitude: candidate.longitude))
+        }
         guard let pending = pendingLocation else { return nil }
         return toMapCoordinate(CLLocationCoordinate2D(latitude: pending.latitude, longitude: pending.longitude))
+    }
+
+    public var fuzzyAnchorMapCoordinate: CLLocationCoordinate2D? {
+        guard isFuzzyModeEnabled, let anchor = fuzzyAnchorLocation else { return nil }
+        return toMapCoordinate(CLLocationCoordinate2D(latitude: anchor.latitude, longitude: anchor.longitude))
+    }
+
+    public func toggleFuzzyMode() {
+        if isFuzzyModeEnabled {
+            isFuzzyModeEnabled = false
+            fuzzyAnchorLocation = nil
+            fuzzyCandidateLocation = nil
+            fuzzyOffsetMeters = 0.0
+        } else {
+            isFuzzyModeEnabled = true
+            fuzzyAnchorLocation = inspectedLocation
+            refreshFuzzyCandidate()
+        }
+    }
+
+    public func refreshFuzzyCandidate() {
+        let anchor = fuzzyAnchorLocation ?? inspectedLocation
+        fuzzyAnchorLocation = anchor
+        let maxRadius = max(0.0, min(50.0, fuzzyRadiusMeters))
+        let r = maxRadius > 0 ? maxRadius * sqrt(Double.random(in: 0.0...1.0)) : 0.0
+        let theta = Double.random(in: 0.0..<(2.0 * .pi))
+
+        let dLat = (r * cos(theta)) / 111_320.0
+        let cosLat = max(0.01, cos(anchor.latitude * .pi / 180.0))
+        let dLon = (r * sin(theta)) / (111_320.0 * cosLat)
+
+        let candidate = TargetLocation(
+            latitude: max(-89.9999, min(89.9999, anchor.latitude + dLat)),
+            longitude: max(-180.0, min(180.0, anchor.longitude + dLon)),
+            altitude: anchor.altitude
+        )
+        fuzzyCandidateLocation = candidate
+
+        let aLoc = CLLocation(latitude: anchor.latitude, longitude: anchor.longitude)
+        let cLoc = CLLocation(latitude: candidate.latitude, longitude: candidate.longitude)
+        fuzzyOffsetMeters = aLoc.distance(from: cLoc)
+    }
+
+    public func confirmFuzzyCandidate() {
+        guard let candidate = fuzzyCandidateLocation else { return }
+        isFuzzyModeEnabled = false
+        fuzzyAnchorLocation = nil
+        fuzzyCandidateLocation = nil
+        fuzzyOffsetMeters = 0.0
+
+        if snapshot.isRunning {
+            pendingLocation = candidate
+            applyPendingLocationUpdate()
+        } else {
+            pendingLocation = nil
+            targetLocation = candidate
+            if canStartSession {
+                start(mode: .send)
+            }
+        }
     }
 
     /// Coordinate currently highlighted in the bottom card (pending selection if browsing, else active target).
@@ -1555,6 +1624,11 @@ public final class RelocViewModel: ObservableObject {
             resolveElevation(for: wgsLoc)
         } else {
             cancelElevationResolution()
+        }
+
+        if isFuzzyModeEnabled {
+            fuzzyAnchorLocation = wgsLoc
+            refreshFuzzyCandidate()
         }
     }
 

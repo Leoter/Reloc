@@ -139,6 +139,8 @@ struct MapPickerView: View {
                     activeHeadingDegrees: viewModel.activeHeadingDegrees,
                     isSessionRunning: viewModel.snapshot.isRunning,
                     pendingCoordinate: (isRouteMode || viewModel.isJoystickSessionActive) ? nil : viewModel.pendingMapCoordinate,
+                    fuzzyCircleCenter: (isRouteMode || viewModel.isJoystickSessionActive) ? nil : viewModel.fuzzyAnchorMapCoordinate,
+                    fuzzyCircleRadiusMeters: (isRouteMode || viewModel.isJoystickSessionActive) ? 0 : viewModel.fuzzyRadiusMeters,
                     routePolyline: viewModel.routeMapPolylineCoordinates,
                     routeWaypoints: viewModel.routeMapWaypointCoordinates,
                     showActivePin: !isRouteMode || viewModel.isRouteSessionActive || viewModel.routeStartPreviewCoordinate != nil,
@@ -1122,9 +1124,106 @@ struct MapPickerView: View {
                 distantLocationWarningBanner(distMeters)
             }
 
+            if viewModel.isFuzzyModeEnabled, let candidate = viewModel.fuzzyCandidateLocation {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("模糊范围", systemImage: "scope")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("0–\(Int(viewModel.fuzzyRadiusMeters.rounded())) m")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(RelocTheme.accent)
+                    }
+
+                    Slider(
+                        value: $viewModel.fuzzyRadiusMeters,
+                        in: 0...50,
+                        step: 1,
+                        onEditingChanged: { editing in
+                            if !editing {
+                                RelocTheme.hapticLight()
+                                viewModel.refreshFuzzyCandidate()
+                            }
+                        }
+                    )
+                    .tint(RelocTheme.accent)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(String(format: "候选经纬度：%.6f, %.6f", candidate.latitude, candidate.longitude))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.primary)
+                        Text(String(format: "当前定位距离实际点位相差 %.1f 米，是否确认定位？", viewModel.fuzzyOffsetMeters))
+                            .font(.caption)
+                            .foregroundStyle(RelocTheme.amber)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            RelocTheme.hapticLight()
+                            viewModel.refreshFuzzyCandidate()
+                        } label: {
+                            Label("刷新定位", systemImage: "arrow.clockwise")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(Color(.secondarySystemGroupedBackground))
+                                )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            RelocTheme.hapticMedium()
+                            viewModel.confirmFuzzyCandidate()
+                        } label: {
+                            Label("确认定位", systemImage: "checkmark.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(RelocTheme.emeraldGradient)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!viewModel.snapshot.isRunning && !viewModel.canStartSession)
+                        .opacity((!viewModel.snapshot.isRunning && !viewModel.canStartSession) ? 0.5 : 1.0)
+                    }
+                }
+                .padding(11)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color(.tertiarySystemGroupedBackground).opacity(0.9))
+                )
+            }
+
             HStack(spacing: 10) {
+                Button {
+                    RelocTheme.hapticLight()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        viewModel.toggleFuzzyMode()
+                    }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: viewModel.isFuzzyModeEnabled ? "scope" : "circle.dashed")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text("模糊定位")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(viewModel.isFuzzyModeEnabled ? .white : .primary)
+                    .frame(width: 66, height: 48)
+                    .background(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .fill(viewModel.isFuzzyModeEnabled ? AnyShapeStyle(RelocTheme.accentGradient) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
+                    )
+                }
+                .buttonStyle(.plain)
+
                 if viewModel.snapshot.isRunning {
-                    if viewModel.pendingLocation != nil {
+                    if viewModel.pendingLocation != nil && !viewModel.isFuzzyModeEnabled {
                         RelocPrimaryButton(
                             title: L10n.tr("map.button.update_location"),
                             systemImage: "paperplane.fill",
@@ -2988,6 +3087,8 @@ private struct InteractiveMKMapView: UIViewRepresentable {
     var activeHeadingDegrees: Double? = nil
     let isSessionRunning: Bool
     let pendingCoordinate: CLLocationCoordinate2D?
+    var fuzzyCircleCenter: CLLocationCoordinate2D? = nil
+    var fuzzyCircleRadiusMeters: Double = 0
     var routePolyline: [CLLocationCoordinate2D] = []
     var routeWaypoints: [CLLocationCoordinate2D] = []
     var showActivePin: Bool = true
@@ -3053,6 +3154,7 @@ private struct InteractiveMKMapView: UIViewRepresentable {
         }
 
         context.coordinator.syncRoute(on: mapView, polyline: routePolyline, waypoints: routeWaypoints, isRunning: isSessionRunning)
+        context.coordinator.syncFuzzyCircle(on: mapView, center: fuzzyCircleCenter, radiusMeters: fuzzyCircleRadiusMeters)
 
         let region = MKCoordinateRegion(
             center: activeCoordinate,
@@ -3152,6 +3254,7 @@ private struct InteractiveMKMapView: UIViewRepresentable {
         }
 
         context.coordinator.syncRoute(on: mapView, polyline: routePolyline, waypoints: routeWaypoints, isRunning: isSessionRunning)
+        context.coordinator.syncFuzzyCircle(on: mapView, center: fuzzyCircleCenter, radiusMeters: fuzzyCircleRadiusMeters)
 
         if let target = cameraTarget {
             let region = MKCoordinateRegion(
@@ -3218,6 +3321,8 @@ private struct InteractiveMKMapView: UIViewRepresentable {
         var canDragRouteWaypoints = false
         var activeAnnotation: TaggedAnnotation?
         var pendingAnnotation: TaggedAnnotation?
+        var fuzzyCircleOverlay: MKCircle?
+        var lastFuzzyCircleSignature = ""
         var routeOverlay: MKPolyline?
         var routeWaypointAnnotations: [RoutePinAnnotation] = []
         var lastPolylineSignature = ""
@@ -3508,7 +3613,35 @@ private struct InteractiveMKMapView: UIViewRepresentable {
             }
         }
 
+        func syncFuzzyCircle(on mapView: MKMapView, center: CLLocationCoordinate2D?, radiusMeters: Double) {
+            let sig: String
+            if let center, radiusMeters > 0 {
+                sig = String(format: "%.6f,%.6f,%.1f", center.latitude, center.longitude, radiusMeters)
+            } else {
+                sig = ""
+            }
+            guard sig != lastFuzzyCircleSignature else { return }
+            lastFuzzyCircleSignature = sig
+            if let existing = fuzzyCircleOverlay {
+                mapView.removeOverlay(existing)
+                fuzzyCircleOverlay = nil
+            }
+            if let center, radiusMeters > 0 {
+                let circle = MKCircle(center: center, radius: radiusMeters)
+                mapView.addOverlay(circle)
+                fuzzyCircleOverlay = circle
+            }
+        }
+
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let circle = overlay as? MKCircle {
+                let renderer = MKCircleRenderer(circle: circle)
+                renderer.fillColor = UIColor(RelocTheme.accent).withAlphaComponent(0.14)
+                renderer.strokeColor = UIColor(RelocTheme.accent).withAlphaComponent(0.75)
+                renderer.lineWidth = 1.8
+                renderer.lineDashPattern = [5, 4]
+                return renderer
+            }
             if let polyline = overlay as? MKPolyline {
                 let renderer = MKPolylineRenderer(polyline: polyline)
                 renderer.strokeColor = isSessionRunning ? UIColor(RelocTheme.emerald) : UIColor(RelocTheme.accent)
