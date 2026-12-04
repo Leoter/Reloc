@@ -11,6 +11,8 @@ struct WebMercatorMapView: UIViewRepresentable {
     var activeHeadingDegrees: Double? = nil
     let isSessionRunning: Bool
     let pendingCoordinate: CLLocationCoordinate2D?
+    var fuzzyCircleCenter: CLLocationCoordinate2D? = nil
+    var fuzzyCircleRadiusMeters: Double = 0
     var routePolyline: [CLLocationCoordinate2D] = []
     var routeWaypoints: [CLLocationCoordinate2D] = []
     var showActivePin: Bool = true
@@ -45,6 +47,7 @@ struct WebMercatorMapView: UIViewRepresentable {
             showActive: showActivePin
         )
         view.updateRoute(polyline: routePolyline, waypoints: routeWaypoints, isRunning: isSessionRunning)
+        view.updateFuzzyCircle(center: fuzzyCircleCenter, radiusMeters: fuzzyCircleRadiusMeters)
         return view
     }
 
@@ -72,6 +75,7 @@ struct WebMercatorMapView: UIViewRepresentable {
             deferLayout: true
         )
         uiView.updateRoute(polyline: routePolyline, waypoints: routeWaypoints, isRunning: isSessionRunning)
+        uiView.updateFuzzyCircle(center: fuzzyCircleCenter, radiusMeters: fuzzyCircleRadiusMeters)
 
         if let target = cameraTarget {
             let desiredZoom = max(uiView.currentZoom, 14.5)
@@ -176,6 +180,10 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
     private let routeContainer = UIView()
     private let routeCasingLayer = CAShapeLayer()
     private let routeStrokeLayer = CAShapeLayer()
+    private let fuzzyCircleLayer = CAShapeLayer()
+    private var fuzzyCenterCoord: CLLocationCoordinate2D?
+    private var fuzzyRadiusMeters: Double = 0
+    private var lastFuzzyCircleSignature = ""
     private let pinContainer = PassthroughPinContainerView()
     private let freehandOverlay = FreehandDrawingOverlayView()
     private let activePin = MapPinView(kind: .active)
@@ -289,6 +297,11 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
         routeStrokeLayer.lineCap = .round
         routeStrokeLayer.lineJoin = .round
         routeContainer.layer.addSublayer(routeStrokeLayer)
+        fuzzyCircleLayer.fillColor = UIColor(RelocTheme.accent).withAlphaComponent(0.14).cgColor
+        fuzzyCircleLayer.strokeColor = UIColor(RelocTheme.accent).withAlphaComponent(0.75).cgColor
+        fuzzyCircleLayer.lineWidth = 1.8
+        fuzzyCircleLayer.lineDashPattern = [5, 4]
+        routeContainer.layer.addSublayer(fuzzyCircleLayer)
 
         pinContainer.isUserInteractionEnabled = false
         addSubview(pinContainer)
@@ -455,6 +468,30 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
             hash = (hash ^ UInt64(bitPattern: lonBits)) &* 1099511628211
         }
         return "\(polyline.count):\(hash)"
+    }
+
+    func updateFuzzyCircle(center: CLLocationCoordinate2D?, radiusMeters: Double) {
+        let centerSig: String
+        let sig: String
+        if let center, radiusMeters > 0 {
+            centerSig = String(format: "%.6f,%.6f", center.latitude, center.longitude)
+            sig = String(format: "%@,%.1f", centerSig, radiusMeters)
+        } else {
+            centerSig = ""
+            sig = ""
+        }
+        guard sig != lastFuzzyCircleSignature else { return }
+        let prevCenterSig = lastFuzzyCircleSignature.split(separator: ",").prefix(2).joined(separator: ",")
+        let shouldFocus = !centerSig.isEmpty && centerSig != prevCenterSig
+        lastFuzzyCircleSignature = sig
+        fuzzyCenterCoord = (radiusMeters > 0) ? center : nil
+        fuzzyRadiusMeters = max(0, radiusMeters)
+        if shouldFocus, let center {
+            let shifted = CLLocationCoordinate2D(latitude: center.latitude - 0.00045, longitude: center.longitude)
+            setCenter(shifted, zoom: max(currentZoom, 17.5), animated: true)
+        } else {
+            layoutPins()
+        }
     }
 
     func updateRoute(polyline: [CLLocationCoordinate2D], waypoints: [CLLocationCoordinate2D], isRunning: Bool) {
@@ -853,6 +890,20 @@ final class WebMercatorCanvasView: UIView, UIGestureRecognizerDelegate {
         } else {
             routeCasingLayer.path = nil
             routeStrokeLayer.path = nil
+        }
+
+        if let center = fuzzyCenterCoord, fuzzyRadiusMeters > 0 {
+            let centerPt = screenPoint(for: WebMercatorProjection.toNormalized(center))
+            let edgeCoord = CLLocationCoordinate2D(
+                latitude: center.latitude + fuzzyRadiusMeters / 111_320.0,
+                longitude: center.longitude
+            )
+            let edgePt = screenPoint(for: WebMercatorProjection.toNormalized(edgeCoord))
+            let r = hypot(edgePt.x - centerPt.x, edgePt.y - centerPt.y)
+            let rect = CGRect(x: centerPt.x - r, y: centerPt.y - r, width: r * 2, height: r * 2)
+            fuzzyCircleLayer.path = UIBezierPath(ovalIn: rect).cgPath
+        } else {
+            fuzzyCircleLayer.path = nil
         }
 
         for (idx, norm) in routeWaypointNorms.enumerated() where idx < routeWaypointViews.count {

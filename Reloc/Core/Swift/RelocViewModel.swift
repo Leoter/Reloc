@@ -5,6 +5,7 @@ import MapKit
 import Network
 import SwiftUI
 import UIKit
+import UserNotifications
 
 public enum InjectionPhase: Equatable, Sendable {
     case idle
@@ -304,6 +305,16 @@ public final class RelocViewModel: ObservableObject {
     @Published public private(set) var fuzzyAnchorLocation: TargetLocation?
     @Published public private(set) var fuzzyCandidateLocation: TargetLocation?
     @Published public private(set) var fuzzyOffsetMeters: Double = 0.0
+    @Published public var autoFuzzyOnStartEnabled: Bool {
+        didSet { store.autoFuzzyOnStartEnabled = autoFuzzyOnStartEnabled }
+    }
+    @Published public var autoFuzzyRadiusMeters: Double {
+        didSet { store.autoFuzzyRadiusMeters = autoFuzzyRadiusMeters }
+    }
+    @Published public var lockLossNotificationEnabled: Bool {
+        didSet { store.lockLossNotificationEnabled = lockLossNotificationEnabled }
+    }
+    private var lastBackgroundAlertNotificationAt: TimeInterval = 0
 
     private var geocodeTask: Task<Void, Never>?
     private var geocodeGeneration: Int = 0
@@ -400,6 +411,9 @@ public final class RelocViewModel: ObservableObject {
         self.routeTargetLaps = store.routeTargetLaps
         self.routeBriefStopsEnabled = store.routeBriefStopsEnabled
         self.joystickSpeedMps = store.joystickSpeedMps
+        self.autoFuzzyOnStartEnabled = store.autoFuzzyOnStartEnabled
+        self.autoFuzzyRadiusMeters = store.autoFuzzyRadiusMeters
+        self.lockLossNotificationEnabled = store.lockLossNotificationEnabled
         self.favorites = store.loadFavorites()
         self.recents = store.loadRecents()
         self.savedRoutes = store.loadSavedRoutes()
@@ -1570,9 +1584,47 @@ public final class RelocViewModel: ObservableObject {
             pendingLocation = nil
             targetLocation = candidate
             if canStartSession {
-                start(mode: .send)
+                start(mode: .send, skipAutoFuzzy: true)
             }
         }
+    }
+
+    private func applyRandomFuzzyOffset(to anchor: TargetLocation, maxRadiusMeters: Double) -> TargetLocation {
+        let maxRadius = max(0.0, min(50.0, maxRadiusMeters))
+        guard maxRadius > 0 else { return anchor }
+        let r = maxRadius * sqrt(Double.random(in: 0.0...1.0))
+        let theta = Double.random(in: 0.0..<(2.0 * .pi))
+        let dLat = (r * cos(theta)) / 111_320.0
+        let cosLat = max(0.01, cos(anchor.latitude * .pi / 180.0))
+        let dLon = (r * sin(theta)) / (111_320.0 * cosLat)
+        return TargetLocation(
+            latitude: max(-89.9999, min(89.9999, anchor.latitude + dLat)),
+            longitude: max(-180.0, min(180.0, anchor.longitude + dLon)),
+            altitude: anchor.altitude
+        )
+    }
+
+    private func requestNotificationPermissionIfNeeded() {
+        guard lockLossNotificationEnabled else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    private func sendBackgroundAlertNotification(title: String, body: String) {
+        guard lockLossNotificationEnabled, !isAppInForeground else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastBackgroundAlertNotificationAt >= 30.0 else { return }
+        lastBackgroundAlertNotificationAt = now
+
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let req = UNNotificationRequest(
+            identifier: "dev.reloc.lockloss.\(UUID().uuidString)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
     }
 
     /// Coordinate currently highlighted in the bottom card (pending selection if browsing, else active target).
@@ -2043,7 +2095,12 @@ public final class RelocViewModel: ObservableObject {
 
     // MARK: - Location Injection Session
 
-    public func start(mode: SessionMode, durationOverrideSeconds: TimeInterval? = nil) {
+    public func start(mode: SessionMode, durationOverrideSeconds: TimeInterval? = nil, skipAutoFuzzy: Bool = false) {
+        if !skipAutoFuzzy && autoFuzzyOnStartEnabled && autoFuzzyRadiusMeters > 0 {
+            targetLocation = applyRandomFuzzyOffset(to: targetLocation, maxRadiusMeters: autoFuzzyRadiusMeters)
+            pendingLocation = nil
+        }
+        requestNotificationPermissionIfNeeded()
         startSessionInternal(
             mode: mode,
             trajectoryDriver: nil,
@@ -2604,11 +2661,18 @@ public final class RelocViewModel: ObservableObject {
     }
 
     private func handleLocationStoppedBySystem() {
+        let wasConfirmed = isAccessoryLocationConfirmed
         isAccessoryLocationConfirmed = false
         consecutiveLockLossCount = 0
         resetDeadReckoningTracker()
         session?.markCoreLocationConfirmed(false)
         updateInjectionPhase()
+        if wasConfirmed && !isLocationRefreshGuideActive && !isRestoreRefreshGuideActive {
+            sendBackgroundAlertNotification(
+                title: "Reloc 定位已脱锁或中断",
+                body: "系统已退订外设 GPS，请切回 Reloc 检查定位状态。"
+            )
+        }
 
         // Debounce 0xFFFC by 0.9s during PiP refresh so transient app-switch hiccups never falsely
         // start the countdown before the user actually toggles Location Services off.

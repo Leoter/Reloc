@@ -313,6 +313,9 @@ public final class CredentialStore {
         static let routeBriefStops = "reloc.routeBriefStops"
         static let joystickSpeed = "reloc.joystickSpeed"
         static let refreshCountdownPreset = "reloc.refreshCountdownPreset"
+        static let autoFuzzyOnStart = "reloc.autoFuzzyOnStart"
+        static let autoFuzzyRadiusMeters = "reloc.autoFuzzyRadiusMeters"
+        static let lockLossNotification = "reloc.lockLossNotification"
         static let interruptedSession = "reloc.interruptedSession"
         static let lastRealLocation = "reloc.lastRealLocation"
         static let lastLatitude = "reloc.lastLat"
@@ -511,6 +514,31 @@ public final class CredentialStore {
             }
         } else {
             defaults.set(encoded, forKey: Keys.savedRoutes)
+        }
+    }
+
+    public var autoFuzzyOnStartEnabled: Bool {
+        get { defaults.bool(forKey: Keys.autoFuzzyOnStart) }
+        set { defaults.set(newValue, forKey: Keys.autoFuzzyOnStart) }
+    }
+
+    public var autoFuzzyRadiusMeters: Double {
+        get {
+            guard defaults.object(forKey: Keys.autoFuzzyRadiusMeters) != nil else { return 25.0 }
+            return max(0.0, min(50.0, defaults.double(forKey: Keys.autoFuzzyRadiusMeters)))
+        }
+        set {
+            defaults.set(max(0.0, min(50.0, newValue)), forKey: Keys.autoFuzzyRadiusMeters)
+        }
+    }
+
+    public var lockLossNotificationEnabled: Bool {
+        get {
+            guard defaults.object(forKey: Keys.lockLossNotification) != nil else { return true }
+            return defaults.bool(forKey: Keys.lockLossNotification)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.lockLossNotification)
         }
     }
 

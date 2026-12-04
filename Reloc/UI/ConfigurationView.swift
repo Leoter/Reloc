@@ -369,6 +369,52 @@ struct ConfigurationView: View {
                 } footer: {
                     Text(L10n.tr("settings.backup.footer"))
                 }
+
+                Section {
+                    Toggle(isOn: $viewModel.autoFuzzyOnStartEnabled) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("启动时自动模糊落点")
+                                Text("点击开始定位或收藏/快捷指令时，自动在周围随机偏移")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            SettingsIconBadge(systemName: "scope", color: RelocTheme.accent)
+                        }
+                    }
+
+                    if viewModel.autoFuzzyOnStartEnabled {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("自动模糊半径")
+                                    .font(.subheadline)
+                                Spacer()
+                                Text("0–\(Int(viewModel.autoFuzzyRadiusMeters.rounded())) m")
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(RelocTheme.accent)
+                            }
+                            Slider(value: $viewModel.autoFuzzyRadiusMeters, in: 0...50, step: 1)
+                                .tint(RelocTheme.accent)
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    Toggle(isOn: $viewModel.lockLossNotificationEnabled) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("后台脱锁 / 断线通知提醒")
+                                Text("切后台时若定位意外脱锁或断开，立即弹通知提醒")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            SettingsIconBadge(systemName: "bell.badge.fill", color: RelocTheme.amber)
+                        }
+                    }
+                } header: {
+                    Text("模糊定位与后台提醒")
+                }
             }
             .navigationTitle(L10n.tr("settings.title"))
             .navigationBarTitleDisplayMode(.inline)

@@ -108,6 +108,8 @@ struct MapPickerView: View {
                     activeHeadingDegrees: viewModel.activeHeadingDegrees,
                     isSessionRunning: viewModel.snapshot.isRunning,
                     pendingCoordinate: (isRouteMode || viewModel.isJoystickSessionActive) ? nil : viewModel.pendingMapCoordinate,
+                    fuzzyCircleCenter: (isRouteMode || viewModel.isJoystickSessionActive) ? nil : viewModel.fuzzyAnchorMapCoordinate,
+                    fuzzyCircleRadiusMeters: (isRouteMode || viewModel.isJoystickSessionActive) ? 0 : viewModel.fuzzyRadiusMeters,
                     routePolyline: viewModel.routeMapPolylineCoordinates,
                     routeWaypoints: viewModel.routeMapWaypointCoordinates,
                     showActivePin: !isRouteMode || viewModel.isRouteSessionActive || viewModel.routeStartPreviewCoordinate != nil,
@@ -1933,13 +1935,32 @@ struct MapPickerView: View {
                         showStopConfirm = true
                     }
                 } else {
-                    RelocPrimaryButton(
-                        title: L10n.tr("route.button.start"),
-                        systemImage: "play.fill",
-                        gradient: RelocTheme.emeraldGradient,
-                        disabled: !viewModel.canStartRouteSession
-                    ) {
-                        viewModel.startRouteSession()
+                    VStack(spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "shield.lefthalf.filled")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(RelocTheme.amber)
+                            Text("跑轨迹前请确认小火箭防回弹模块（Reloc Anti-Snapback）已开启")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(RelocTheme.amber.opacity(0.12))
+                        )
+
+                        RelocPrimaryButton(
+                            title: L10n.tr("route.button.start"),
+                            systemImage: "play.fill",
+                            gradient: RelocTheme.emeraldGradient,
+                            disabled: !viewModel.canStartRouteSession
+                        ) {
+                            viewModel.startRouteSession()
+                        }
                     }
                 }
             }
