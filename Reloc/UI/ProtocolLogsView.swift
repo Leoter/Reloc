@@ -167,32 +167,52 @@ struct ProtocolLogsView: View {
                     }
                 }
             }
-            .background(Color(.systemGroupedBackground))
             .scrollContentBackground(.hidden)
             .background(RelocTheme.canvas)
             .navigationTitle(L10n.tr("logs.title"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $filterText, prompt: L10n.tr("logs.search.prompt"))
             .toolbar {
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Button {
-                        UIPasteboard.general.string = viewModel.exportedLogsText()
-                        RelocTheme.hapticLight()
-                        copiedBanner = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                            copiedBanner = false
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    HStack(spacing: 8) {
+                        Button {
+                            UIPasteboard.general.string = viewModel.exportedLogsText()
+                            RelocTheme.hapticLight()
+                            copiedBanner = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                copiedBanner = false
+                            }
+                        } label: {
+                            Image(systemName: copiedBanner ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(copiedBanner ? RelocTheme.emerald : RelocTheme.accent)
+                                .frame(width: 30, height: 30)
+                                .background(
+                                    Circle()
+                                        .fill(RelocTheme.accent.opacity(0.12))
+                                )
                         }
-                    } label: {
-                        Image(systemName: copiedBanner ? "checkmark" : "doc.on.doc")
-                    }
-                    .disabled(viewModel.events.isEmpty)
+                        .buttonStyle(.plain)
+                        .disabled(viewModel.events.isEmpty)
+                        .opacity(viewModel.events.isEmpty ? 0.4 : 1.0)
 
-                    Button(role: .destructive) {
-                        viewModel.clearLogs()
-                    } label: {
-                        Image(systemName: "trash")
+                        Button {
+                            RelocTheme.hapticLight()
+                            viewModel.clearLogs()
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(RelocTheme.crimson)
+                                .frame(width: 30, height: 30)
+                                .background(
+                                    Circle()
+                                        .fill(RelocTheme.crimson.opacity(0.12))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewModel.events.isEmpty)
+                        .opacity(viewModel.events.isEmpty ? 0.4 : 1.0)
                     }
-                    .disabled(viewModel.events.isEmpty)
                 }
             }
         }
