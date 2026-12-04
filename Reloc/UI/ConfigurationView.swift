@@ -40,7 +40,7 @@ struct ConfigurationView: View {
                         Label {
                             Text(L10n.tr("settings.duration"))
                         } icon: {
-                            SettingsIconBadge(systemName: "hourglass", color: .purple)
+                            SettingsIconBadge(systemName: "hourglass", color: RelocTheme.accent)
                         }
                     }
 
@@ -79,7 +79,7 @@ struct ConfigurationView: View {
                                 )
                             }
                         } icon: {
-                            SettingsIconBadge(systemName: "platter.filled.top.iphone", color: .cyan)
+                            SettingsIconBadge(systemName: "platter.filled.top.iphone", color: RelocTheme.accent)
                         }
                     }
 
@@ -91,7 +91,7 @@ struct ConfigurationView: View {
                         Label {
                             Text(L10n.tr("settings.refresh_countdown.title"))
                         } icon: {
-                            SettingsIconBadge(systemName: "clock.arrow.circlepath", color: .orange)
+                            SettingsIconBadge(systemName: "clock.arrow.circlepath", color: RelocTheme.amber)
                         }
                     }
 
@@ -187,7 +187,7 @@ struct ConfigurationView: View {
                                 .foregroundStyle(.secondary)
                         }
                     } icon: {
-                        SettingsIconBadge(systemName: "number.circle.fill", color: .teal)
+                        SettingsIconBadge(systemName: "number.circle.fill", color: RelocTheme.emerald)
                     }
 
                     Label {
@@ -212,7 +212,7 @@ struct ConfigurationView: View {
                                 Text(L10n.tr("settings.shortcuts.open_app"))
                                     .foregroundStyle(.primary)
                             } icon: {
-                                SettingsIconBadge(systemName: "square.stack.3d.up.fill", color: .indigo)
+                                SettingsIconBadge(systemName: "square.stack.3d.up.fill", color: RelocTheme.accent)
                             }
                             Spacer()
                             Image(systemName: "arrow.up.forward")
@@ -240,7 +240,7 @@ struct ConfigurationView: View {
                                         .environment(\.layoutDirection, .leftToRight)
                                 }
                             } icon: {
-                                SettingsIconBadge(systemName: "link", color: .gray)
+                                SettingsIconBadge(systemName: "link", color: RelocTheme.accent)
                             }
                             Spacer()
                             if copiedPrefsURL {
@@ -269,7 +269,7 @@ struct ConfigurationView: View {
                         Label {
                             Text(L10n.tr("settings.language"))
                         } icon: {
-                            SettingsIconBadge(systemName: "character.bubble.fill", color: .indigo)
+                            SettingsIconBadge(systemName: "character.bubble.fill", color: RelocTheme.accent)
                         }
                     }
 
@@ -281,7 +281,7 @@ struct ConfigurationView: View {
                         Label {
                             Text(L10n.tr("settings.appearance"))
                         } icon: {
-                            SettingsIconBadge(systemName: "circle.lefthalf.filled", color: .gray)
+                            SettingsIconBadge(systemName: "circle.lefthalf.filled", color: RelocTheme.emerald)
                         }
                     }
 
@@ -423,6 +423,8 @@ struct ConfigurationView: View {
             }
             .scrollContentBackground(.hidden)
             .background(RelocTheme.canvas)
+            .tint(RelocTheme.accent)
+            .environment(\.defaultMinListRowHeight, 52)
             .navigationTitle(L10n.tr("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $sharedFileItem) { item in
