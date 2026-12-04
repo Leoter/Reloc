@@ -416,6 +416,8 @@ struct ConfigurationView: View {
                     Text("模糊定位与后台提醒")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(RelocTheme.canvas)
             .navigationTitle(L10n.tr("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $sharedFileItem) { item in

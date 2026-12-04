@@ -91,6 +91,8 @@ struct AntiSnapbackRulesSheet: View {
                     Text(L10n.tr("proxy_rules.warning.footer"))
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(RelocTheme.canvas)
             .navigationTitle(L10n.tr("proxy_rules.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

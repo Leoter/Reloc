@@ -237,6 +237,8 @@ struct FavoriteEditorSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(RelocTheme.canvas)
             .navigationTitle(L10n.tr("places.edit.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -19,6 +19,7 @@ struct RelocApp: App {
         UITabBar.appearance().scrollEdgeAppearance = tab
 
         UITableView.appearance().backgroundColor = RelocTheme.canvasUIColor
+        UICollectionView.appearance().backgroundColor = RelocTheme.canvasUIColor
 
         RelocAppShortcuts.updateAppShortcutParameters()
         RelocViewModel.applyLayoutDirection(isRTL: RelocViewModel.shared.appLanguage.isRTL)

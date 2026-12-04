@@ -168,6 +168,8 @@ struct ProtocolLogsView: View {
                 }
             }
             .background(Color(.systemGroupedBackground))
+            .scrollContentBackground(.hidden)
+            .background(RelocTheme.canvas)
             .navigationTitle(L10n.tr("logs.title"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $filterText, prompt: L10n.tr("logs.search.prompt"))

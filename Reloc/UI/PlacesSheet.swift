@@ -234,6 +234,8 @@ struct PlacesSheet: View {
                 .listStyle(.insetGrouped)
             }
             .background(Color(uiColor: .systemGroupedBackground))
+            .scrollContentBackground(.hidden)
+            .background(RelocTheme.canvas)
             .navigationTitle(L10n.tr("places.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
