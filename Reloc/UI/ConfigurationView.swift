@@ -14,8 +14,13 @@ struct ConfigurationView: View {
                 Section {
                     Stepper(value: $viewModel.intervalSeconds, in: 1.0...10.0, step: 0.5) {
                         Label {
-                            Text(L10n.format("settings.nmea_interval", viewModel.intervalSeconds))
-                                .monospacedDigit()
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("NMEA 发送间隔")
+                                    .lineLimit(1)
+                                Text(String(format: "%.1f 秒", viewModel.intervalSeconds))
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(RelocTheme.accent)
+                            }
                         } icon: {
                             SettingsIconBadge(systemName: "timer", color: RelocTheme.accent)
                         }
