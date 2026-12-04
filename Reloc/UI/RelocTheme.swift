@@ -1,17 +1,31 @@
 import SwiftUI
 import UIKit
 
-/// Unified visual tokens, surface styles, and haptic helpers for Reloc.
+/// Unified visual tokens, surface styles, and haptic helpers for Reloc
+/// (aligned with LiveContainer's warm paper & pine-green theme).
 enum RelocTheme {
-    static let accent = Color(red: 0.17, green: 0.45, blue: 0.96)
-    static let accentDeep = Color(red: 0.11, green: 0.32, blue: 0.84)
-    static let emerald = Color(red: 0.09, green: 0.72, blue: 0.48)
-    static let amber = Color(red: 0.95, green: 0.60, blue: 0.12)
-    static let crimson = Color(red: 0.90, green: 0.25, blue: 0.27)
+    static let canvasUIColor = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.08, green: 0.13, blue: 0.11, alpha: 1)
+            : UIColor(red: 0.98, green: 0.977, blue: 0.957, alpha: 1)
+    }
+
+    static let accentUIColor = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.66, green: 0.86, blue: 0.75, alpha: 1)
+            : UIColor(red: 0.19, green: 0.36, blue: 0.29, alpha: 1)
+    }
+
+    static let canvas = Color(uiColor: canvasUIColor)
+    static let accent = Color(uiColor: accentUIColor)
+    static let accentDeep = Color(red: 0.14, green: 0.28, blue: 0.22)
+    static let emerald = Color(red: 0.18, green: 0.52, blue: 0.39)
+    static let amber = Color(red: 0.86, green: 0.56, blue: 0.18)
+    static let crimson = Color(red: 0.82, green: 0.27, blue: 0.27)
 
     static var accentGradient: LinearGradient {
         LinearGradient(
-            colors: [accent, accentDeep],
+            colors: [Color(red: 0.22, green: 0.42, blue: 0.34), accentDeep],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -19,7 +33,7 @@ enum RelocTheme {
 
     static var emeraldGradient: LinearGradient {
         LinearGradient(
-            colors: [emerald, Color(red: 0.05, green: 0.56, blue: 0.40)],
+            colors: [emerald, Color(red: 0.12, green: 0.40, blue: 0.30)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -27,7 +41,7 @@ enum RelocTheme {
 
     static var crimsonGradient: LinearGradient {
         LinearGradient(
-            colors: [crimson, Color(red: 0.76, green: 0.16, blue: 0.20)],
+            colors: [crimson, Color(red: 0.68, green: 0.18, blue: 0.20)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -54,19 +68,19 @@ struct RelocGlassCard: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(.regularMaterial)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(RelocTheme.canvas.opacity(0.68))
+                }
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.32), Color.white.opacity(0.06)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.8
-                    )
+                    .strokeBorder(RelocTheme.accent.opacity(0.18), lineWidth: 0.9)
             )
-            .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
+            .shadow(color: .black.opacity(0.14), radius: 16, y: 7)
     }
 }
 

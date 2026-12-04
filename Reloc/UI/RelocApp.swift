@@ -6,6 +6,20 @@ struct RelocApp: App {
     @ObservedObject private var viewModel = RelocViewModel.shared
 
     init() {
+        let navigation = UINavigationBarAppearance()
+        navigation.configureWithOpaqueBackground()
+        navigation.backgroundColor = RelocTheme.canvasUIColor
+        UINavigationBar.appearance().standardAppearance = navigation
+        UINavigationBar.appearance().scrollEdgeAppearance = navigation
+
+        let tab = UITabBarAppearance()
+        tab.configureWithOpaqueBackground()
+        tab.backgroundColor = RelocTheme.canvasUIColor
+        UITabBar.appearance().standardAppearance = tab
+        UITabBar.appearance().scrollEdgeAppearance = tab
+
+        UITableView.appearance().backgroundColor = RelocTheme.canvasUIColor
+
         RelocAppShortcuts.updateAppShortcutParameters()
         RelocViewModel.applyLayoutDirection(isRTL: RelocViewModel.shared.appLanguage.isRTL)
     }
