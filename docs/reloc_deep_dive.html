@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reloc 底层原理深度剖析 · 为什么系统认它 & 为什么能绕过检测</title>
+<style>
+  :root {
+    --bg: #0b0f19;
+    --card: #121826;
+    --card-2: #182033;
+    --border: rgba(148, 163, 184, 0.16);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 600px at 15% -10%, rgba(56,189,248,0.12), transparent 60%),
+                radial-gradient(900px 500px at 85% 0%, rgba(167,139,250,0.10), transparent 60%),
+                var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.65;
+  }
+  .container {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 36px 20px 80px;
+  }
+  header {
+    text-align: center;
+    margin-bottom: 42px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(56,189,248,0.14);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    margin-bottom: 12px;
+    border: 1px solid rgba(56,189,248,0.3);
+  }
+  h1 {
+    margin: 0 0 12px;
+    font-size: clamp(26px, 4vw, 38px);
+    background: linear-gradient(90deg, #f8fafc, #38bdf8, #a78bfa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  header p {
+    margin: 0 auto;
+    max-width: 760px;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .nav-pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin: 26px 0 36px;
+  }
+  .nav-pills a {
+    text-decoration: none;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    transition: all 0.2s;
+  }
+  .nav-pills a:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    transform: translateY(-1px);
+  }
+  section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 28px;
+    margin-bottom: 28px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.28);
+  }
+  h2 {
+    margin: 0 0 16px;
+    font-size: 21px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h2 .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: rgba(56,189,248,0.16);
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .lead {
+    color: var(--muted);
+    margin: 0 0 20px;
+    font-size: 14.5px;
+  }
+  .svg-wrap {
+    background: #0d1322;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    overflow-x: auto;
+    margin: 16px 0;
+  }
+  svg {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    height: auto;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+  }
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+  }
+  .step-card {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    position: relative;
+  }
+  .step-card .tag {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  .step-card h3 {
+    margin: 0 0 8px;
+    font-size: 15.5px;
+    color: #f8fafc;
+  }
+  .step-card p {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  code {
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    background: rgba(148,163,184,0.14);
+    color: #7dd3fc;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-size: 12.5px;
+  }
+  .callout {
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin: 16px 0;
+    font-size: 14px;
+    border-left: 4px solid;
+  }
+  .callout.green {
+    background: rgba(52,211,153,0.08);
+    border-color: var(--emerald);
+  }
+  .callout.amber {
+    background: rgba(251,191,36,0.08);
+    border-color: var(--amber);
+  }
+  .callout.rose {
+    background: rgba(251,113,133,0.08);
+    border-color: var(--rose);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    margin-top: 12px;
+  }
+  th, td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: rgba(255,255,255,0.03);
+    color: #f8fafc;
+    font-weight: 600;
+  }
+  tr:hover td {
+    background: rgba(255,255,255,0.02);
+  }
+  .pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .pill.ok { background: rgba(52,211,153,0.16); color: var(--emerald); }
+  .pill.bad { background: rgba(251,113,133,0.16); color: var(--rose); }
+  .pill.warn { background: rgba(251,191,36,0.16); color: var(--amber); }
+  .tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    background: var(--card-2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .tab-btn.active {
+    background: rgba(56,189,248,0.18);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+  .footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 12.5px;
+    margin-top: 32px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="badge">大白话讲透 iOS 16+ 定位原理</div>
+    <h1>Reloc 深度原理剖析</h1>
+    <p>用最通俗的大白话讲清楚：iOS 为什么会把一个普通 App 认成「真的外置 GPS 硬件」？它和你之前在 LiveContainer 里改代码做 Hook 有什么本质区别？为什么别的软件会被抓，它却能稳稳绕过？</p>
+    <div class="nav-pills">
+      <a href="#arch">1. 全景架构图</a>
+      <a href="#trust">2. 系统怎么“认”它的</a>
+      <a href="#compare">3. 市面 6 大流派 & 尾插对比</a>
+      <a href="#bypass">4. 为什么能绕过检测</a>
+      <a href="#hardware">5. 现实硬件原型与抢锁机制</a>
+      <a href="#screener">6. CLNmeaScreener 与防回弹</a>
+      <a href="#code">7. 源码模块映射</a>
+    </div>
+  </header>
+
+  <!-- 0. 30秒大白话秒懂 -->
+  <section style="border-color: rgba(56,189,248,0.35); background: linear-gradient(135deg, rgba(56,189,248,0.08), rgba(167,139,250,0.08));">
+    <h2><span class="num">💡</span> 30 秒大白话秒懂（ELI5）</h2>
+    <div class="grid-2">
+      <div class="callout rose" style="margin:0;">
+        <strong>以前的方法（LiveContainer 改代码 / Hook）</strong><br/>
+        就像你偷偷给钉钉<strong>戴了一副假眼镜</strong>，想骗它以为自己在公司。但钉钉进门一照镜子，发现眼镜不是原装的（进程/签名不对），直接报警拉黑！
+      </div>
+      <div class="callout green" style="margin:0;">
+        <strong>Reloc 的做法（本机虚拟外设）</strong><br/>
+        钉钉啥也没动，100% 原装进门。Reloc 掏出一张苹果官方印的<strong>「外置 GPS 记者证」</strong>（那两个 MFi 文件），直接走进 iOS 广播室，拿大喇叭向全手机广播坐标。钉钉听的是系统广播，当然深信不疑！
+      </div>
+    </div>
+  </section>
+
+  <!-- 1. 全景架构图 -->
+  <section id="arch">
+    <h2><span class="num">1</span> 一张图看懂：它根本不碰目标 App，也不开 VPN 回环</h2>
+    <p class="lead">大白话来说：以前的方法要么去“魔改”钉钉/企微（LiveContainer），要么开个虚拟网卡回环骗开发者接口（LocalDevVPN）。而 Reloc 换了个思路——<strong>它在自己地盘里，直接假装成“你往手机充电口插了一个苹果官方认证的外置 GPS 硬件”</strong>，然后让 iOS 系统自己把假坐标发给全手机所有 App。</p>
+
+    <div class="svg-wrap">
+      <svg viewBox="0 0 980 340" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+          </marker>
+          <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+          </marker>
+        </defs>
+
+        <rect x="16" y="24" width="275" height="292" rx="16" fill="#141e33" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <text x="32" y="48" fill="#38bdf8" font-size="13" font-weight="700">Reloc App 进程（沙盒内）</text>
+
+        <rect x="32" y="64" width="243" height="48" rx="10" fill="#1e293b" stroke="#475569"/>
+        <text x="46" y="84" fill="#f8fafc" font-size="12.5" font-weight="700">NMEAGenerator.swift</text>
+        <text x="46" y="102" fill="#94a3b8" font-size="11">生成标准 $GPGGA / $GPRMC 报文</text>
+
+        <rect x="32" y="128" width="243" height="54" rx="10" fill="#1e293b" stroke="#475569"/>
+        <text x="46" y="148" fill="#f8fafc" font-size="12.5" font-weight="700">IAP2Link + RLMFiSigner</text>
+        <text x="46" y="166" fill="#fbbf24" font-size="11">iAP2 协议握手 + MFi-v3 证书私钥签名</text>
+
+        <rect x="32" y="198" width="243" height="54" rx="10" fill="#1e293b" stroke="#38bdf8"/>
+        <text x="46" y="218" fill="#f8fafc" font-size="12.5" font-weight="700">RLVirtualAccessoryTransport</text>
+        <text x="46" y="236" fill="#7dd3fc" font-size="11">dlopen(CoreAccessories) + socketpair</text>
+
+        <rect x="32" y="266" width="243" height="36" rx="8" fill="rgba(251,191,36,0.12)" stroke="#fbbf24"/>
+        <text x="46" y="289" fill="#fbbf24" font-size="11.5" font-weight="600">MFi 凭据: certificate.p7b + identity.pk8</text>
+
+        <line x1="153" y1="112" x2="153" y2="126" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrowBlue)"/>
+        <line x1="153" y1="182" x2="153" y2="196" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arrowBlue)"/>
+
+        <rect x="345" y="24" width="320" height="292" rx="16" fill="#121d2b" stroke="#34d399" stroke-width="1.5"/>
+        <text x="362" y="48" fill="#34d399" font-size="13" font-weight="700">iOS 系统守护进程（官方受信任层）</text>
+
+        <rect x="365" y="70" width="280" height="72" rx="12" fill="#1a2a3a" stroke="#34d399"/>
+        <text x="380" y="94" fill="#f8fafc" font-size="13" font-weight="700">accessoryd / CoreAccessories</text>
+        <text x="380" y="113" fill="#94a3b8" font-size="11.5">1. 用苹果根证书校验 MFi-v3 签名</text>
+        <text x="380" y="130" fill="#34d399" font-size="11.5">2. 确认合法外设 → 注册 External GPS</text>
+
+        <rect x="365" y="176" width="280" height="92" rx="12" fill="#1a2a3a" stroke="#34d399"/>
+        <text x="380" y="200" fill="#f8fafc" font-size="13" font-weight="700">locationd（系统定位总控）</text>
+        <text x="380" y="219" fill="#94a3b8" font-size="11.5">• 订阅外设 NMEA 数据流 (0xFFFA)</text>
+        <text x="380" y="237" fill="#94a3b8" font-size="11.5">• CLNmeaScreener 与 Wi-Fi/基站比对</text>
+        <text x="380" y="255" fill="#34d399" font-size="11.5">• 打标: isProducedByAccessory = true</text>
+
+        <line x1="275" y1="225" x2="363" y2="110" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+        <text x="296" y="155" fill="#7dd3fc" font-size="11" font-weight="600" transform="rotate(-50 296 155)">XPC / iAP2</text>
+
+        <line x1="505" y1="142" x2="505" y2="174" stroke="#34d399" stroke-width="2" marker-end="url(#arrowGreen)"/>
+        <text x="515" y="162" fill="#34d399" font-size="11">NMEA-0183 流</text>
+
+        <rect x="720" y="24" width="244" height="292" rx="16" fill="#17162b" stroke="#a78bfa" stroke-width="1.5"/>
+        <text x="736" y="48" fill="#a78bfa" font-size="13" font-weight="700">任意第三方 App（100% 原版）</text>
+
+        <rect x="738" y="72" width="208" height="46" rx="10" fill="#23203d" stroke="#6d28d9"/>
+        <text x="752" y="93" fill="#f8fafc" font-size="12.5" font-weight="700">钉钉 / 企业微信 / 飞书</text>
+        <text x="752" y="109" fill="#c4b5fd" font-size="11">无注入 · 无 Hook · 原版签名</text>
+
+        <rect x="738" y="134" width="208" height="46" rx="10" fill="#23203d" stroke="#6d28d9"/>
+        <text x="752" y="155" fill="#f8fafc" font-size="12.5" font-weight="700">高德地图 / 微信 / 水印相机</text>
+        <text x="752" y="171" fill="#c4b5fd" font-size="11">通过标准 CoreLocation 接收</text>
+
+        <rect x="738" y="198" width="208" height="96" rx="10" fill="rgba(52,211,153,0.10)" stroke="#34d399"/>
+        <text x="750" y="220" fill="#34d399" font-size="12" font-weight="700">App 看到的 CLLocation：</text>
+        <text x="750" y="240" fill="#e2e8f0" font-size="11" font-family="monospace">isSimulatedBySoftware</text>
+        <text x="750" y="255" fill="#34d399" font-size="11.5" font-weight="700" font-family="monospace">  = false  ✓</text>
+        <text x="750" y="274" fill="#e2e8f0" font-size="11" font-family="monospace">isProducedByAccessory</text>
+        <text x="750" y="289" fill="#38bdf8" font-size="11.5" font-weight="700" font-family="monospace">  = true   (外设GPS)</text>
+
+        <line x1="645" y1="222" x2="736" y2="155" stroke="#34d399" stroke-width="2" marker-end="url(#arrowGreen)"/>
+        <line x1="645" y1="222" x2="736" y2="95" stroke="#34d399" stroke-width="2" marker-end="url(#arrowGreen)"/>
+        <text x="655" y="138" fill="#34d399" font-size="11" font-weight="600">CoreLocation</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- 2. 系统怎么认它的 -->
+  <section id="trust">
+    <h2><span class="num">2</span> 系统又不傻，怎么就“认”它是真硬件了？4 步大白话拆解</h2>
+    <p class="lead">iOS 当然不会随便信一个普通 App 发来的坐标。Reloc 能骗过系统，靠的是把苹果外置硬件的 4 步“接头暗号”（iAP2 + MFi-v3）原封不动走了一遍：</p>
+    <div class="grid-4">
+      <div class="step-card">
+        <div class="tag">第 1 步 · 搭一条暗线</div>
+        <h3>在手机里“凭空插一根线”</h3>
+        <p>Reloc 偷偷加载了系统内置的配件框架 <code>CoreAccessories</code>，跟系统说“嘿，有新外设插上来了！”，然后在内存里用 <code>socketpair</code> 建了一条双向数据管道，假装成一根真实数据线。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">第 2 步 · 对暗号握手</div>
+        <h3>按外设规矩打招呼（iAP2）</h3>
+        <p>管道搭好后，Reloc 严格按照苹果外设的通信规矩（<code>iAP2</code> 协议）和系统大管家 <code>accessoryd</code> 互相发“收到/确认”握手，把通话频道建好。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">第 3 步 · 亮出“官方身份证”</div>
+        <h3>MFi-v3 硬件证书验明正身</h3>
+        <p>系统会发一串随机数来考它：“你真是苹果认证的硬件吗？签个名看看！”Reloc 掏出 <code>certificate.p7b</code>（苹果官方签发的身份证）和 <code>identity.pk8</code>（私钥）签完名递回去。<strong>系统一核对是自家颁发的真证，直接放行！</strong></p>
+      </div>
+      <div class="step-card">
+        <div class="tag">第 4 步 · 开始喂坐标</div>
+        <h3>每秒报一次“满格 GPS”</h3>
+        <p>验完身份，Reloc 报备自己是个“外置 GPS”。系统定位总控 <code>locationd</code> 立马订阅它（<code>0xFFFA</code>），Reloc 就每秒发一条标准 GPS 报文（<code>$GPGGA/$GPRMC</code>），系统直接照单全收发给全机 App。</p>
+      </div>
+    </div>
+    <div class="callout green">
+      <strong>大白话总结：</strong>系统认的根本不是 Reloc 这个软件，而是那两个 <code>certificate.p7b + identity.pk8</code> 苹果官方“硬件身份证”。这也就是为什么<strong>没把这两个文件塞进 IPA 里时，「开始定位」按钮是灰色的</strong>——没身份证，第 3 步直接被系统轰出来。
+    </div>
+  </section>
+
+  <!-- 3. 市面 6 大流派 & 尾插对比 -->
+  <section id="compare">
+    <h2><span class="num">3</span> 市面 6 大改定位流派全景图鉴 & Reloc vs 尾插对比</h2>
+    <p class="lead">大白话盘点市面上所有常见的 iOS 改定位玩法，一眼看懂它们各自是怎么干活的、坑在哪里：</p>
+
+    <div class="callout green" style="margin-bottom:18px;">
+      <strong>先说大家最关心的：Reloc 和淘宝几百块的“物理尾插”有什么区别？</strong><br/>
+      <strong>定位效果和过检测能力几乎 100% 一模一样！</strong>尾插就是“硬件版 Reloc”，Reloc 就是“纯软件版尾插”——它们走的都是同一条 MFi 外设 GPS 通道，系统盖的章一模一样（<code>外设 GPS = true，软件模拟 = false</code>），跨城 >15km 也都一样要防 <code>gs-loc</code> 回弹。<br/>
+      <strong>唯一区别</strong>：Reloc <strong>免费、不拖尾巴、不占充电口</strong>；尾插的好处是<strong>不怕 iOS 杀后台</strong>，且以后苹果万一封掉软件私有接口，物理硬件通常还能用。
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:17%">市面流派（代表）</th>
+            <th style="width:27%">大白话原理</th>
+            <th style="width:18%">过检测能力</th>
+            <th style="width:38%">优缺点一句话总结</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. 本机虚拟外设</strong><br/><code>Reloc</code></td>
+            <td>纯软件假装插了苹果官方 MFi 外置 GPS，直接进系统广播室喊坐标</td>
+            <td><span class="pill ok">极强</span><br/>原版 App · 非软件模拟</td>
+            <td>✅ 免费、不占 VPN、不改目标 App、免电脑<br/>⚠️ 需自签 + MFi 凭据；极端低内存可能被杀后台</td>
+          </tr>
+          <tr>
+            <td><strong>2. 物理硬件外设</strong><br/><code>尾插 / 蓝牙 GPS 盒子</code></td>
+            <td>真买一颗 MFi 芯片 + 单片机，插在手机尾插口或连蓝牙发 GPS 报文</td>
+            <td><span class="pill ok">极强</span><br/>与 Reloc 完全同级</td>
+            <td>✅ 不怕杀后台、抗系统封杀能力强、免自签<br/>⚠️ 花几百块、拖个小尾巴、占充电口</td>
+          </tr>
+          <tr>
+            <td><strong>3. 开发者调试模拟</strong><br/><code>爱思助手 / RoamControl + LocalDevVPN</code></td>
+            <td>借用 Xcode 给程序员测 App 的调试后门改定位（手机单机要开 VPN 回环）</td>
+            <td><span class="pill bad">极易被抓</span><br/>系统直接打上 <code>isSimulatedBySoftware = true</code></td>
+            <td>✅ 操作简单、不用 MFi 凭据<br/>⚠️ 钉钉/企微/水印相机一行代码就能识破；占 VPN 槽位</td>
+          </tr>
+          <tr>
+            <td><strong>4. 进程内改代码 / Hook</strong><br/><code>LiveContainer / 砸壳重签注入 dylib</code></td>
+            <td>给目标 App 偷偷“戴假眼镜”，在它自己进程里拦截定位函数改返回值</td>
+            <td><span class="pill bad">极易被抓</span><br/>宿主进程/签名/内存全暴露</td>
+            <td>✅ 可以只改单个 App<br/>⚠️ 大厂 App 反注入/反容器极严，一查就报警</td>
+          </tr>
+          <tr>
+            <td><strong>5. 代理改写网络定位</strong><br/><code>MitM 版 Wloc（小火箭/Surge/Loon）</code></td>
+            <td>拦住手机问苹果 Wi-Fi 定位的网线，HTTPS 解密后偷偷篡改返回的坐标</td>
+            <td><span class="pill warn">已基本失效</span><br/>受信任资产 <code>1014</code> 封堵</td>
+            <td>✅ 以前不带模拟标<br/>⚠️ 要装自签 CA 根证书、占 VPN，高版本资产已失效</td>
+          </tr>
+          <tr>
+            <td><strong>6. 越狱 / 巨魔系统级</strong><br/><code>TrollStore / 越狱插件</code></td>
+            <td>利用系统底层漏洞拿到超高权限，直接改系统定位服务</td>
+            <td><span class="pill warn">看插件质量</span><br/>但大厂有反越狱检测</td>
+            <td>✅ 免 7 天续签、玩法多<br/>⚠️ 只限极少数老系统（如 iOS 16.6.1/17.0 以下），新机用不了</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4. 为什么能绕过检测 -->
+  <section id="bypass">
+    <h2><span class="num">4</span> 为什么 Reloc 能绕过 LiveContainer Hook 绕不过的检测？</h2>
+    <p class="lead">点击下面标签切换查看风控 SDK 常用的 3 道防线，以及 LiveContainer Hook 和 Reloc 分别会发生什么：</p>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="showTab('t1', this)">防线 1：运行时与完整性检测</button>
+      <button class="tab-btn" onclick="showTab('t2', this)">防线 2：CoreLocation 来源标记</button>
+      <button class="tab-btn" onclick="showTab('t3', this)">防线 3：多通道交叉定位</button>
+    </div>
+
+    <div id="t1" class="tab-panel active">
+      <div class="grid-2">
+        <div class="callout rose">
+          <strong>LiveContainer（即使不挂插件、直接改代码）为什么容易挂？</strong><br/>
+          LiveContainer 是把目标 App 主程序当作动态库 <code>dlopen</code> 进容器进程里运行的，大型 App 的风控 SDK 会查：
+          <ul style="margin:8px 0 0;padding-left:18px;">
+            <li>检查主进程名、<code>_dyld_get_image_name(0)</code>、沙盒路径发现不是原生启动；</li>
+            <li>检查 <code>CLLocationManager</code> / <code>CLLocation</code> 方法的 <code>IMP</code> 地址是否落在系统 <code>CoreLocation</code> 镜像范围外（直接抓出 Swizzle / 改写）；</li>
+            <li>检查 App 签名 TeamID、BundleID、<code>embedded.mobileprovision</code> 是否被重签。</li>
+          </ul>
+        </div>
+        <div class="callout green">
+          <strong>Reloc 为什么完全免疫？</strong><br/>
+          Reloc 把“定位模拟”和“目标 App”彻底拆成了两个独立进程。目标 App 是直接从 App Store 下载的<strong>100% 纯净原版</strong>，内存里没有任何 dylib，没有任何 Method Swizzling，签名和 BundleID 完全原封不动。风控 SDK 把自己进程翻个底朝天，查到的全是“一切正常”。
+        </div>
+      </div>
+    </div>
+
+    <div id="t2" class="tab-panel">
+      <div class="grid-2">
+        <div class="callout rose">
+          <strong>开发者模拟（RoamControl / 爱思）为什么一抓一个准？</strong><br/>
+          iOS 15+ 引入了 <code>CLLocationSourceInformation</code>，系统会对 Xcode / 开发者模拟的位置强制打上：<br/>
+          <code>location.sourceInformation?.isSimulatedBySoftware == true</code><br/>
+          App 只要一行 <code>if</code> 判断就能直接弹窗拒绝打卡。
+        </div>
+        <div class="callout green">
+          <strong>Reloc 为什么能过？</strong><br/>
+          Reloc 走的是苹果 MFi 外设 GPS 通道，系统打上的标记是：<br/>
+          <code>isSimulatedBySoftware == false</code><br/>
+          <code>isProducedByAccessory == true</code><br/>
+          因为市面上有大量合法的<strong>车载 CarPlay、蓝牙外置 GPS、测绘外设</strong>都带这个标记，绝大多数 App 不敢一刀切封杀外设 GPS。
+        </div>
+      </div>
+    </div>
+
+    <div id="t3" class="tab-panel">
+      <div class="grid-2">
+        <div class="callout rose">
+          <strong>LiveContainer Hook 的隐蔽漏网之鱼</strong><br/>
+          很多 App 不只调用一次 <code>CLLocationManager</code>：它们可能同时用高德/腾讯/百度 SDK、内置 WKWebView 定位、或者读取 <code>MKMapView.userLocation</code>、甚至对比 Wi-Fi SSID / 基站。进程内 Hook 只要漏掉一个入口，就会出现“主界面变了、打卡页没变”或前后坐标矛盾。
+        </div>
+        <div class="callout green">
+          <strong>Reloc 的全局一致性</strong><br/>
+          因为数据是在系统 <code>locationd</code> 层统一注入的，无论是原生 <code>CoreLocation</code>、MapKit、高德/百度 SDK 还是 WKWebView，拿到的全部是同一个来自 <code>locationd</code> 的外设 GPS 坐标，全局天然一致。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. 现实硬件原型与抢锁机制 -->
+  <section id="hardware">
+    <h2><span class="num">5</span> 现实硬件原型：它模拟的是哪些产品？为什么能抢过 iPhone 内置 GPS？</h2>
+    <p class="lead">很多人疑惑：连上 CarPlay 后手机多数时候还是用自己的 GPS，那 Reloc 模拟的到底是什么外设？目标 App 能不能查出具体型号？</p>
+
+    <div class="grid-4" style="margin-bottom:18px;">
+      <div class="step-card">
+        <div class="tag">原型 1 · 车载 CarPlay</div>
+        <h3>原厂车机鲨鱼鳍 GPS</h3>
+        <p>部分带原厂 GPS 天线的车型（如宝马/奔驰/奥迪等）连 CarPlay 时，会通过 iAP2 上报车辆 GPS（普通低配/后装盒子不传 GPS，所以仍用手机内置 GPS）。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">原型 2 · 专业外置 GPS</div>
+        <h3>Bad Elf / Garmin GLO 2</h3>
+        <p>Wi-Fi 版 iPad（无内置 GPS）、航空航海常用的 MFi 外置 GPS 接收器（如 Bad Elf GPS Pro+、Garmin GLO 2、Dual XGPS150A），连上即接管定位。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">原型 3 · 测绘 RTK</div>
+        <h3>Trimble / Eos 测绘仪</h3>
+        <p>专业工程测绘使用的厘米级 RTK 外置接收机，通过 MFi iAP2 通道把高精度 NMEA-0183 坐标直接喂给 iPhone / iPad。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">原型 4 · 物理改定位盒子</div>
+        <h3>插充电口的硬件定位器</h3>
+        <p>网上几百块的实体定位盒子内部就是「MFi 芯片 + 单片机发 NMEA」。<strong>Reloc 相当于把那个硬件盒子纯软件化，直接在本机虚拟了出来。</strong></p>
+      </div>
+    </div>
+
+    <div class="callout green">
+      <strong>目标 App 能知道具体是什么外设吗？不能！</strong><br/>
+      <code>CoreLocation</code> 只告诉它一句话：“这个位置是外置 GPS 报的”（<code>isProducedByAccessory = true</code>），<strong>不会告诉它品牌、型号或序列号</strong>。普通 App 想查你插了什么硬件，必须提前在名单里报备过那个硬件的暗号，否则系统直接回一个空列表。证书里的编号也只有苹果自己能查，外面根本看不出是哪家厂的。
+    </div>
+
+    <div class="callout amber">
+      <strong>顺便解答：那能不能从汽车车机里把 MFi 证书和私钥导出来？</strong><br/>
+      <strong>导不出来！</strong>正规车机里不是两个文件，而是一颗焊在主板上的<strong>「黑盒安全芯片」</strong>（跟银行 U 盾、手机 SIM 卡一样）。私钥是物理烧死在芯片肚子里的，只管“你问我答、算完吐结果”，压根没有“把私钥拷出来”的按钮。市面上流传的软件版 <code>certificate.p7b + identity.pk8</code> 是极少数特殊渠道流出的软凭据，所以非常珍贵，自己本地备份好别外传。
+    </div>
+
+    <h3 style="margin:20px 0 10px;font-size:16px;color:#f8fafc;">为什么以前只能做几百块的物理尾插，现在能做成 3.8MB 纯软件？</h3>
+    <div class="grid-4" style="margin-bottom:14px;">
+      <div class="step-card">
+        <div class="tag">拼图 1 · 软身份证流出</div>
+        <h3>不用买真芯片焊板子了</h3>
+        <p>以前私钥全锁死在 MFi 物理芯片里，必须焊尾插；后来极少数软件版 <code>certificate.p7b + identity.pk8</code> 流出，纯软件第一次也能亮出苹果真身份证。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">拼图 2 · 本机虚拟插口</div>
+        <h3>发现 CoreAccessories 口子</h3>
+        <p>逆向发现 iOS 底层的 <code>CoreAccessories</code> 没对普通 App 沙盒封死，没越狱的 App 也能在内存里“凭空插一根虚拟数据线”。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">拼图 3 · 暗号书全通</div>
+        <h3>逆向复现 iAP2 + NMEA</h3>
+        <p>开源社区把苹果闭源的 iAP2 握手、MFi-v3 签名、<code>0xFFFA</code> 订阅和 NMEA 报文流全写成了纯代码，塞进了不到 4MB 的 App 里。</p>
+      </div>
+    </div>
+
+    <h3 style="margin:20px 0 10px;font-size:16px;color:#f8fafc;">为什么 Reloc 能让系统放弃 iPhone 内置 GPS、乖乖切到外设？</h3>
+    <div class="grid-4">
+      <div class="step-card">
+        <div class="tag">机制 1 · 高优先级</div>
+        <h3>专用外置 GPS 身份</h3>
+        <p>在 iOS <code>locationd</code> 的源优先级里，正常工作的<strong>专用 MFi 外置 GPS</strong> 优先级高于手机内置 GPS 与 Wi-Fi/基站。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">机制 2 · 信号拉满</div>
+        <h3>高质量 NMEA 报文</h3>
+        <p><code>NMEAGenerator</code> 每秒稳定下发有效 Fix、多卫星、极低 HDOP 误差值的 <code>$GPGGA/$GPRMC</code>，在多源择优中胜出。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">机制 3 · 清缓存抢锁</div>
+        <h3>刷新定位 + Burst 爆发</h3>
+        <p>关闭定位服务 12–18 秒清空旧 GPS/Wi-Fi 缓存，重开瞬间 Reloc 高频推送满格信号，<code>locationd</code> 第一时间直接锁定。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">机制 4 · 阻断反杀</div>
+        <h3>小火箭屏蔽 <code>gs-loc</code></h3>
+        <p>跨城或轨迹时，阻断手机用附近 Wi-Fi/基站反查真实位置，避免 <code>CLNmeaScreener</code> 否定外设并切回手机自身定位。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. CLNmeaScreener 与防回弹 -->
+  <section id="screener">
+    <h2><span class="num">6</span> 唯一的软肋：<code>CLNmeaScreener</code> 与为什么轨迹容易“脱锁”</h2>
+    <p class="lead">既然系统已经认它是合法外设 GPS 了，为什么跨城（>15 km）或跑轨迹时，偶尔还是会被系统拦截回弹？</p>
+
+    <div class="callout amber">
+      <strong>系统自带的“防傻瓜检查”（<code>CLNmeaScreener</code>）：</strong><br/>
+      iOS 的定位总控也不是闭着眼全信外设。手机后台其实一直在偷偷扫周围的 <strong>Wi-Fi 路由器</strong> 和 <strong>手机基站</strong>，然后悄悄发给苹果服务器（<code>gs-loc.apple.com</code> / <code>gs-loc-cn.apple.com</code>）查这些 Wi-Fi 在哪。<br/><br/>
+      如果你把定位改到 <strong>15 公里以外</strong>，或者<strong>轨迹速度突然乱跳</strong>，系统一对照就懵了：“外设 GPS 说你在北京，可你周围扫到的 Wi-Fi 全在上海啊！这外设肯定坏了！”——于是直接把外设踢掉，<strong>强制弹回</strong>你的真实位置。
+    </div>
+
+    <div class="svg-wrap">
+      <svg viewBox="0 0 940 230" xmlns="http://www.w3.org/2000/svg">
+        <rect x="10" y="10" width="445" height="210" rx="14" fill="#1a1420" stroke="#fb7185" stroke-width="1.4"/>
+        <text x="28" y="36" fill="#fb7185" font-size="13.5" font-weight="700">❌ 没开防回弹（跨城 >15km 时被拆台）</text>
+
+        <rect x="28" y="56" width="175" height="54" rx="10" fill="#251d2e" stroke="#38bdf8"/>
+        <text x="40" y="78" fill="#7dd3fc" font-size="12" font-weight="700">Reloc 外设 GPS</text>
+        <text x="40" y="96" fill="#cbd5e1" font-size="11">大喇叭喊：我在北京！</text>
+
+        <rect x="28" y="130" width="175" height="66" rx="10" fill="#251d2e" stroke="#fb7185"/>
+        <text x="40" y="152" fill="#fb7185" font-size="12" font-weight="700">手机 Wi-Fi / 基站</text>
+        <text x="40" y="170" fill="#cbd5e1" font-size="11">偷偷问 gs-loc.apple.com</text>
+        <text x="40" y="186" fill="#fda4af" font-size="11">→ 查出真实位置在上海！</text>
+
+        <rect x="255" y="88" width="182" height="78" rx="10" fill="rgba(251,113,133,0.14)" stroke="#fb7185"/>
+        <text x="268" y="112" fill="#fb7185" font-size="12.5" font-weight="700">CLNmeaScreener 懵了</text>
+        <text x="268" y="132" fill="#e2e8f0" font-size="11">差了上千公里，外设坏了！</text>
+        <text x="268" y="152" fill="#fda4af" font-size="11.5" font-weight="700">💥 踢掉外设 → 弹回上海</text>
+
+        <line x1="203" y1="83" x2="253" y2="112" stroke="#38bdf8" stroke-width="1.6"/>
+        <line x1="203" y1="162" x2="253" y2="140" stroke="#fb7185" stroke-width="1.6"/>
+
+        <rect x="485" y="10" width="445" height="210" rx="14" fill="#101f1d" stroke="#34d399" stroke-width="1.4"/>
+        <text x="503" y="36" fill="#34d399" font-size="13.5" font-weight="700">✅ 小火箭 REJECT gs-loc 后（稳如泰山）</text>
+
+        <rect x="503" y="56" width="175" height="54" rx="10" fill="#162a27" stroke="#38bdf8"/>
+        <text x="515" y="78" fill="#7dd3fc" font-size="12" font-weight="700">Reloc 外设 GPS</text>
+        <text x="515" y="96" fill="#cbd5e1" font-size="11">大喇叭喊：我在北京！</text>
+
+        <rect x="503" y="130" width="175" height="66" rx="10" fill="#162a27" stroke="#fbbf24"/>
+        <text x="515" y="152" fill="#fbbf24" font-size="12" font-weight="700">手机 Wi-Fi / 基站</text>
+        <text x="515" y="170" fill="#cbd5e1" font-size="11">想问 gs-loc → 被小火箭拦住</text>
+        <text x="515" y="186" fill="#fde68a" font-size="11">→ 查不到任何反证！</text>
+
+        <rect x="730" y="88" width="182" height="78" rx="10" fill="rgba(52,211,153,0.14)" stroke="#34d399"/>
+        <text x="743" y="112" fill="#34d399" font-size="12.5" font-weight="700">locationd 毫无怀疑</text>
+        <text x="743" y="132" fill="#e2e8f0" font-size="11">外设信号满格又没冲突</text>
+        <text x="743" y="152" fill="#34d399" font-size="11.5" font-weight="700">🔒 稳稳锁死北京坐标</text>
+
+        <line x1="678" y1="83" x2="728" y2="112" stroke="#34d399" stroke-width="1.8"/>
+        <line x1="678" y1="162" x2="728" y2="140" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="4 4"/>
+      </svg>
+    </div>
+
+    <div class="grid-2">
+      <div class="step-card">
+        <div class="tag">防回弹原理</div>
+        <h3>为什么小火箭只 <code>REJECT</code> 两个域名就行？</h3>
+        <p>屏蔽 <code>gs-loc.apple.com</code> 和 <code>gs-loc-cn.apple.com</code> 后，<code>locationd</code> 无法把扫描到的 Wi-Fi/基站换算成真实坐标，也就失去了用来否定外设 GPS 的“交叉证据”；同时保留 <code>ls.apple.com</code>，Apple 地图和搜索完全不受影响。</p>
+      </div>
+      <div class="step-card">
+        <div class="tag">清缓存原理</div>
+        <h3>为什么要点「一键刷新定位服务」？</h3>
+        <p>如果开代理前 <code>locationd</code> 已经缓存了真实的 Wi-Fi 锚点，关闭系统「定位服务」12–18 秒再重开，会强制清空 <code>locationd</code> 的内存定位缓存，促使它重新订阅并立刻锁定 Reloc 的外设 GPS 源。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. 源码模块映射 -->
+  <section id="code">
+    <h2><span class="num">7</span> 源码模块一一对应（方便你对照代码阅读）</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>核心环节</th>
+          <th>源码文件</th>
+          <th>关键职责</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>虚拟外设通道</td>
+          <td><code>Reloc/Core/ObjC/RLVirtualAccessoryTransport.m</code></td>
+          <td><code>dlopen</code> 加载 <code>CoreAccessories</code>，调用 <code>ACCTransportClient</code> 注册虚拟连接与 iAP2 端点</td>
+        </tr>
+        <tr>
+          <td>MFi-v3 硬件鉴权</td>
+          <td><code>Reloc/Core/ObjC/RLMFiSigner.m</code> + <code>RLASN1DER.m</code></td>
+          <td>解析 <code>certificate.p7b</code> 与 <code>identity.pk8</code>，响应 <code>accessoryd</code> 的 Challenge 签名</td>
+        </tr>
+        <tr>
+          <td>iAP2 协议链路</td>
+          <td><code>Reloc/Core/Swift/IAP2Link.swift</code> + <code>RLIAP2Wire.m</code></td>
+          <td>实现 iAP2 帧编解码、<code>SYN/ACK/RST</code> 停等协议与会话保活</td>
+        </tr>
+        <tr>
+          <td>NMEA 报文生成</td>
+          <td><code>Reloc/Core/Swift/NMEAGenerator.swift</code></td>
+          <td>将 WGS-84 经纬度、海拔、速度、航向编码为标准 <code>$GPGGA</code> / <code>$GPRMC</code> 报文</td>
+        </tr>
+        <tr>
+          <td>会话状态机</td>
+          <td><code>Reloc/Core/Swift/AccessoryLocationSession.swift</code></td>
+          <td>串联外设握手、<code>0xFFFA</code> 订阅响应、1Hz 下发、断线退避自愈</td>
+        </tr>
+        <tr>
+          <td>模糊定位与轨迹</td>
+          <td><code>Reloc/Core/Swift/RelocViewModel.swift</code> + <code>TrajectoryEngine.swift</code></td>
+          <td>0–50m 圆内均匀随机、轨迹起步平滑加减速、24 条轻量内存缓存</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <div class="footer">
+    Reloc 底层原理深度剖析 · 基于本地开源代码整理 · 仅供技术学习与开发调试参考
+  </div>
+</div>
+
+<script>
+  function showTab(id, btn) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    btn.classList.add('active');
+  }
+</script>
+</body>
+</html>
